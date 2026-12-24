@@ -52,6 +52,7 @@ public sealed class MainForm : Form
 
     private List<DailyStats> _cachedDailyRows = [];
     private DateOnly _lastLoadedDate;
+    private TotalsSnapshot? _lastRenderedSnapshot;
     private bool _allowExit;
     private bool _isImporting;
     private bool _initialSmartRangeApplied;
@@ -298,6 +299,7 @@ public sealed class MainForm : Form
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (IsDisposed) return;
+        _lastRenderedSnapshot = null;
         ApplyLocalization();
         OnLiveTick();
     }
@@ -412,6 +414,7 @@ public sealed class MainForm : Form
         _historyView.SetData(_cachedDailyRows, snap.CurrentDate);
         _keysView.SetData(_repository.GetKeyDistribution());
         RebuildChart();
+        _lastRenderedSnapshot = snap;
         UpdateKpisAndStatus(snap);
     }
 
@@ -444,9 +447,24 @@ public sealed class MainForm : Form
             return;
         }
 
-        EnsureTodayInCache(snap);
+        if (snap == _lastRenderedSnapshot)
+            return;
+
+        bool countsChanged = _lastRenderedSnapshot is null
+            || snap.TodayKeyboard != _lastRenderedSnapshot.TodayKeyboard
+            || snap.TodayLeft != _lastRenderedSnapshot.TodayLeft
+            || snap.TodayRight != _lastRenderedSnapshot.TodayRight
+            || snap.TotalKeyboard != _lastRenderedSnapshot.TotalKeyboard
+            || snap.TotalLeft != _lastRenderedSnapshot.TotalLeft
+            || snap.TotalRight != _lastRenderedSnapshot.TotalRight;
+
+        _lastRenderedSnapshot = snap;
         UpdateKpisAndStatus(snap);
 
+        if (!countsChanged)
+            return;
+
+        EnsureTodayInCache(snap);
         if (_overviewPage.Visible)
             RebuildChart();
         else if (_historyView.Visible)

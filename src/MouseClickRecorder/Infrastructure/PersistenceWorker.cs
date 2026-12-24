@@ -8,11 +8,12 @@ public sealed class PersistenceWorker : IDisposable
     private readonly SqliteStatsRepository _repository;
     private readonly AppLogger? _logger;
     private readonly object _flushLock = new();
-    private readonly ManualResetEventSlim _signal = new(false);
+    private readonly SemaphoreSlim _signal = new(0, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly int _syncIntervalMs;
+    private int _signalPending;
     private Task? _loopTask;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public PersistenceWorker(
         CounterEngine engine,
@@ -37,8 +38,24 @@ public sealed class PersistenceWorker : IDisposable
 
     public void SignalFlush()
     {
-        if (!_disposed)
-            _signal.Set();
+        if (_disposed)
+            return;
+
+        if (Interlocked.Exchange(ref _signalPending, 1) != 0)
+            return;
+
+        try
+        {
+            _signal.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Worker is shutting down.
+        }
+        catch (SemaphoreFullException)
+        {
+            // Signal already queued.
+        }
     }
 
     public void FlushNow(bool forceTodaySnapshot = false)
@@ -53,9 +70,8 @@ public sealed class PersistenceWorker : IDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                bool signaled = await Task.Run(() => _signal.Wait(_syncIntervalMs, ct), ct).ConfigureAwait(false);
-                if (signaled)
-                    _signal.Reset();
+                await _signal.WaitAsync(_syncIntervalMs, ct).ConfigureAwait(false);
+                Interlocked.Exchange(ref _signalPending, 0);
 
                 FlushOnce(forceTodaySnapshot: false);
             }
@@ -98,7 +114,6 @@ public sealed class PersistenceWorker : IDisposable
 
         _disposed = true;
         _cts.Cancel();
-        _signal.Set();
 
         try
         {

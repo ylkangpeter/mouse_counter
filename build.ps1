@@ -1,58 +1,31 @@
-# 编译脚本
+param(
+    [string]$Configuration = "Release",
+    [string]$OutputDir = ".\bin\Release",
+    [string]$ZipFile = ".\release\MouseClickRecorder-v2.0.zip"
+)
 
-# 设置构建配置
-$configuration = "Release"
-$outputDir = ".\bin\$configuration"
-$zipFile = ".\release\MouseClickRecorder.zip"
+$ErrorActionPreference = "Stop"
 
-# 创建输出目录（如果不存在）
-if (-not (Test-Path $outputDir)) {
-    New-Item -ItemType Directory -Force -Path $outputDir
+Write-Host "Restoring & testing MouseClickRecorder..." -ForegroundColor Cyan
+dotnet test .\MouseClickRecorder.sln -c $Configuration
+if ($LASTEXITCODE -ne 0) {
+    throw "Tests failed."
 }
 
-# 创建release目录（如果不存在）
-if (-not (Test-Path ".\release")) {
-    New-Item -ItemType Directory -Force -Path ".\release"
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ZipFile) | Out-Null
+
+Write-Host "Publishing MouseClickRecorder ($Configuration)..." -ForegroundColor Cyan
+dotnet publish .\src\MouseClickRecorder\MouseClickRecorder.csproj -c $Configuration -r win-x64 --self-contained false -o $OutputDir
+if ($LASTEXITCODE -ne 0) {
+    throw "Publish failed."
 }
 
-# 恢复依赖项
-Write-Host "恢复依赖项..."
-dotnet restore
-
-# 编译项目
-Write-Host "编译项目..."
-dotnet publish MouseClickRecorder.csproj --configuration $configuration --output $outputDir
-
-# 检查编译输出
-Write-Host "编译输出内容:"
-Get-ChildItem -Path $outputDir | ForEach-Object { Write-Host "  $($_.Name)" }
-
-# 复制必要的文件
-$icoDir = ".\ico"
-$imgDir = ".\img"
-
-if (Test-Path $icoDir) {
-    New-Item -ItemType Directory -Force -Path "$outputDir\ico"
-    Copy-Item "$icoDir\*" "$outputDir\ico" -Recurse -Force
+Write-Host "Creating archive: $ZipFile" -ForegroundColor Cyan
+if (Test-Path $ZipFile) {
+    Remove-Item -Force $ZipFile
 }
+Compress-Archive -Path "$OutputDir\*" -DestinationPath $ZipFile -Force
 
-if (Test-Path $imgDir) {
-    New-Item -ItemType Directory -Force -Path "$outputDir\img"
-    Copy-Item "$imgDir\*" "$outputDir\img" -Recurse -Force
-}
-
-# 创建压缩包（保留编译文件）
-Write-Host "创建压缩包..."
-Compress-Archive -Path "$outputDir\*" -DestinationPath $zipFile -Force
-
-# 输出构建结果
-Write-Host ""
-Write-Host "========================================"
-Write-Host "构建完成！"
-Write-Host "========================================"
-Write-Host "编译输出目录: $outputDir"
-Write-Host "可执行文件: $outputDir\MouseClickRecorder.exe"
-Write-Host "压缩包: $zipFile"
-Write-Host "========================================"
-Write-Host "注意：编译出来的文件保留在 $outputDir 目录中"
-Write-Host "========================================"
+Write-Host "Build completed: $OutputDir\MouseClickRecorder.exe" -ForegroundColor Green
+Write-Host "Archive created: $ZipFile" -ForegroundColor Green

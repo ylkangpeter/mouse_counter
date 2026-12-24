@@ -2,12 +2,26 @@
 bin/
 obj/
 publish/
+dist/
+TestResults/
 
 # Compressed files
 *.zip
 
-# Log files
+# Log & backup files
 log.txt
+log.*.txt
+*.log
+*.bak
+
+# User configuration & SQLite databases
+config.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
 # User-specific files
 *.suo
@@ -53,7 +67,3 @@ Thumbs.db
 *.swp
 *.swo
 *~
-
-# SQLite database files
-*.db
-*.sqlite

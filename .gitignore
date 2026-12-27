@@ -1,9 +1,16 @@
-# Build outputs
+# Build & staging outputs
 bin/
-obj/
+[Oo]bj/
+[Bb]uild/
+[Dd]ebug/
+[Rr]elease/
 publish/
+publish-native/
+release-native/
 dist/
+out/
 TestResults/
+cmake-build-*/
 
 # Compressed files
 *.zip
@@ -23,30 +30,16 @@ config.json
 *.sqlite-wal
 *.sqlite-shm
 
-# User-specific files
-*.suo
-*.user
-*.userosscache
-*.sln.docstates
-
-# Build results
-[Bb]uild/
-[Dd]ebug/
-[Rr]elease/
-[Oo]bj/
-[Bb]in/
-
-# VS generated files
-*.csproj.user
-*.csproj.metaproj
-*.csproj.nuget.g.props
-*.csproj.nuget.g.targets
-
-# NuGet packages
-packages/
-
-# dotnet tools
-.dotnet/
+# Native compiler / debugger artifacts
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+*.res
+*.exe
 
 # Environment variables
 .env
@@ -64,6 +57,8 @@ Thumbs.db
 # IDE specific
 .idea/
 .vscode/
+.vs/
 *.swp
 *.swo
 *~
+*.user

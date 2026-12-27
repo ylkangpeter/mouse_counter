@@ -1,38 +1,45 @@
 param(
-    [string]$OutputPath = ".\publish",
-    [string]$Configuration = "Release"
+    [ValidateSet("Release", "Debug")]
+    [string]$Configuration = "Release",
+    [string]$BuildDir = ".\build\msvc",
+    [string]$OutputPath = ".\publish-native"
 )
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "Publishing MouseClickRecorder..." -ForegroundColor Green
+Write-Host "Publishing native MouseClickRecorder ($Configuration)..." -ForegroundColor Green
 
-if (Test-Path $OutputPath) {
-    Remove-Item -Recurse -Force $OutputPath
-}
-
-dotnet publish .\src\MouseClickRecorder\MouseClickRecorder.csproj -c $Configuration -r win-x64 --self-contained false -o $OutputPath
+cmake -S . -B $BuildDir -A x64
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Publish failed." -ForegroundColor Red
-    exit 1
+    throw "CMake configure failed."
 }
 
-Get-ChildItem -Path $OutputPath -Include "*.pdb", "log.txt" -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
+cmake --build $BuildDir --config $Configuration --parallel --target MouseClickRecorder
+if ($LASTEXITCODE -ne 0) {
+    throw "CMake build failed."
+}
 
-$files = Get-ChildItem -Path $OutputPath -Recurse -File
-$totalSize = ($files | Measure-Object -Property Length -Sum).Sum
+$exePath = Join-Path (Join-Path $BuildDir $Configuration) "MouseClickRecorder.exe"
+if (-not (Test-Path $exePath)) {
+    $altExe = Join-Path $BuildDir "MouseClickRecorder.exe"
+    if (Test-Path $altExe) {
+        $exePath = $altExe
+    } else {
+        throw "Expected executable not found at $exePath"
+    }
+}
+
+# Safe staging: NEVER remove $OutputPath and NEVER touch existing mouse_clicker.db or config.json.
+New-Item -ItemType Directory -Force -Path $OutputPath | Out-Null
+$destExe = Join-Path $OutputPath "MouseClickRecorder.exe"
+Copy-Item -Force -Path $exePath -Destination $destExe
+
+$info = Get-Item $destExe
+$sizeStr = if ($info.Length -gt 1MB) { "{0:N2} MB" -f ($info.Length / 1MB) }
+           elseif ($info.Length -gt 1KB) { "{0:N2} KB" -f ($info.Length / 1KB) }
+           else { "$($info.Length) B" }
 
 Write-Host ""
 Write-Host "Output directory: $OutputPath" -ForegroundColor Cyan
-foreach ($file in $files) {
-    $sizeStr = if ($file.Length -gt 1MB) { "{0:N2} MB" -f ($file.Length / 1MB) }
-               elseif ($file.Length -gt 1KB) { "{0:N2} KB" -f ($file.Length / 1KB) }
-               else { "$($file.Length) B" }
-    Write-Host ("  {0,-40} {1,10}" -f $file.Name, $sizeStr)
-}
-
-$totalStr = if ($totalSize -gt 1MB) { "{0:N2} MB" -f ($totalSize / 1MB) }
-            elseif ($totalSize -gt 1KB) { "{0:N2} KB" -f ($totalSize / 1KB) }
-            else { "$totalSize B" }
-Write-Host "Total size: $totalStr" -ForegroundColor Green
-Write-Host "Publish succeeded." -ForegroundColor Green
+Write-Host ("  {0,-32} {1,10}" -f $info.Name, $sizeStr)
+Write-Host "Safe staging succeeded (existing DB/config preserved)." -ForegroundColor Green

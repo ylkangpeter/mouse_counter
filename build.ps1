@@ -1,31 +1,62 @@
 param(
+    [ValidateSet("Release", "Debug")]
     [string]$Configuration = "Release",
-    [string]$OutputDir = ".\bin\Release",
-    [string]$ZipFile = ".\release\MouseClickRecorder-v2.0.zip"
+    [string]$BuildDir = ".\build\msvc",
+    [string]$OutputDir = ".\publish-native",
+    [string]$ZipFile = ".\release-native\MouseClickRecorder-native-win-x64.zip",
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "Restoring & testing MouseClickRecorder..." -ForegroundColor Cyan
-dotnet test .\MouseClickRecorder.sln -c $Configuration
+Write-Host "Configuring MouseClickRecorder (CMake, MSVC /MT, x64, $Configuration)..." -ForegroundColor Cyan
+cmake -S . -B $BuildDir -A x64
 if ($LASTEXITCODE -ne 0) {
-    throw "Tests failed."
+    throw "CMake configure failed."
 }
 
+Write-Host "Building MouseClickRecorder ($Configuration)..." -ForegroundColor Cyan
+cmake --build $BuildDir --config $Configuration --parallel
+if ($LASTEXITCODE -ne 0) {
+    throw "CMake build failed."
+}
+
+if (-not $SkipTests) {
+    Write-Host "Running native tests ($Configuration)..." -ForegroundColor Cyan
+    ctest --test-dir $BuildDir -C $Configuration --output-on-failure
+    if ($LASTEXITCODE -ne 0) {
+        throw "Tests failed."
+    }
+}
+
+$exePath = Join-Path (Join-Path $BuildDir $Configuration) "MouseClickRecorder.exe"
+if (-not (Test-Path $exePath)) {
+    throw "Expected executable not found at $exePath"
+}
+
+# Safe staging: NEVER delete $OutputDir and NEVER overwrite mouse_clicker.db or config.json.
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ZipFile) | Out-Null
+$destExe = Join-Path $OutputDir "MouseClickRecorder.exe"
+Copy-Item -Force -Path $exePath -Destination $destExe
 
-Write-Host "Publishing MouseClickRecorder ($Configuration)..." -ForegroundColor Cyan
-dotnet publish .\src\MouseClickRecorder\MouseClickRecorder.csproj -c $Configuration -r win-x64 --self-contained false -o $OutputDir
-if ($LASTEXITCODE -ne 0) {
-    throw "Publish failed."
+$zipCreated = $false
+if (-not [string]::IsNullOrWhiteSpace($ZipFile)) {
+    if (Test-Path -Path $ZipFile -PathType Container) {
+        throw "ZipFile path points to a directory: $ZipFile"
+    }
+    if (-not $ZipFile.EndsWith(".zip", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "ZipFile must end with .zip: $ZipFile"
+    }
+    $zipParent = Split-Path -Parent $ZipFile
+    if (-not [string]::IsNullOrEmpty($zipParent)) {
+        New-Item -ItemType Directory -Force -Path $zipParent | Out-Null
+    }
+    Compress-Archive -Path $destExe -DestinationPath $ZipFile -Force
+    $zipCreated = $true
 }
 
-Write-Host "Creating archive: $ZipFile" -ForegroundColor Cyan
-if (Test-Path $ZipFile) {
-    Remove-Item -Force $ZipFile
+$size = (Get-Item $destExe).Length
+Write-Host ("Build completed: {0} ({1:N2} MB)" -f $destExe, ($size / 1MB)) -ForegroundColor Green
+if ($zipCreated) {
+    Write-Host "Archive created: $ZipFile" -ForegroundColor Green
 }
-Compress-Archive -Path "$OutputDir\*" -DestinationPath $ZipFile -Force
-
-Write-Host "Build completed: $OutputDir\MouseClickRecorder.exe" -ForegroundColor Green
-Write-Host "Archive created: $ZipFile" -ForegroundColor Green
